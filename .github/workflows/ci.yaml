@@ -1,0 +1,58 @@
+# Name of the GitHub Actions workflow
+name: CI Pipeline
+
+# Trigger workflow on push events to specified branches
+on:
+  push:
+    branches: [release/dev, release/uat, main]
+
+# Define jobs to be executed
+jobs:
+  build-and-scan:
+    # Specify Windows as the runner environment
+    runs-on: windows-latest
+
+    steps:
+    # Step 1: Checkout repository code
+    - name: Checkout Code
+      uses: actions/checkout@v3
+
+    # Step 2: Authenticate with Docker Hub using secrets
+    - name: Log in to Docker Hub
+      shell: powershell
+      run: echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+
+    # Step 3: Build Docker image with unique tag using commit SHA
+    - name: Build Docker Image
+      shell: powershell
+      run: |
+        docker build -t ${{ secrets.DOCKER_USERNAME }}/Testassignsync:${{ github.sha }} .\app
+
+    # Step 4: Push the built image to Docker Hub
+    - name: Push Docker Image
+      shell: powershell
+      run: |
+        docker push ${{ secrets.DOCKER_USERNAME }}/Testassignsync:${{ github.sha }}
+
+    # Step 5: Install Trivy security scanner and scan the Docker image
+    - name: Install Trivy and Scan Image
+      shell: powershell
+      run: |
+        # Create directory for scan results
+        mkdir scan-results -Force
+        # Download Trivy installer script
+        iwr -Uri https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh -OutFile install.sh
+        # Execute the installer
+        & bash install.sh
+        # Run Trivy scan and output results in JSON format
+        .\bin\trivy.exe image --format json `
+        --output scan-results\Testassignsync-${{ github.sha }}.json `
+        ${{ secrets.DOCKER_USERNAME }}/Testassignsync:${{ github.sha }}
+
+    # Step 6: Upload scan results as artifact (only for release/dev branch)
+    - name: Upload Scan Results Artifact (Only on release/dev)
+      if: github.ref == 'refs/heads/release/dev'
+      uses: actions/upload-artifact@v4
+      with:
+        name: scan-results-${{ github.sha }}
+        path: scan-
